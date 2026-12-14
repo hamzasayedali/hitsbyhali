@@ -1,0 +1,53 @@
+{{- /* Standalone page for the rhythm game (does not use the site theme).
+       Lists every MIDI in content/rhythm_game/songs/, default_song first. */ -}}
+{{- $default := .Params.default_song -}}
+{{- $first := slice -}}
+{{- $rest := slice -}}
+{{- range .Resources.Match "songs/*.mid*" -}}
+  {{- $id := path.BaseName .Name -}}
+  {{- $song := dict "id" $id "title" ($id | replaceRE "[_-]+" " " | strings.FirstUpper) "url" .RelPermalink -}}
+  {{- if eq $id $default -}}
+    {{- $first = $first | append $song -}}
+  {{- else -}}
+    {{- $rest = $rest | append $song -}}
+  {{- end -}}
+{{- end -}}
+{{- $songs := $first | append $rest -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ .Title }} (prototype)</title>
+<style>
+  body { margin: 0; font-family: sans-serif; background: #fff; color: #000;
+         display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 18px; font-weight: normal; margin: 16px 0 8px; }
+  #wrap { position: relative; width: min(400px, calc(100vw - 16px)); }
+  canvas { display: block; border: 1px solid #000; box-sizing: border-box; width: 100%; height: auto;
+           touch-action: none; user-select: none; -webkit-user-select: none;
+           -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #song-select { position: absolute; left: 50%; top: 37%; transform: translateX(-50%);
+                 width: 70%; font-size: 16px; padding: 4px; }
+  #song-select[hidden] { display: none; }
+  p { font-size: 13px; color: #555; margin: 8px; text-align: center; }
+  #status { color: #000; }
+</style>
+</head>
+<body>
+<h1>{{ .Title }} (prototype)</h1>
+<div id="wrap">
+  <canvas id="game" width="400" height="600"></canvas>
+  <select id="song-select" aria-label="Song"></select>
+</div>
+<p>SPACE or tap to start &middot; J K L ; or tap the lanes to hit notes</p>
+<p>
+  <label>Play your own MIDI file: <input type="file" id="midi-file" accept=".mid,.midi,audio/midi"></label><br>
+  <span id="status"></span>
+</p>
+<script>const SONGS = {{ $songs }};</script>
+{{- with .Resources.Get "game.js" }}
+<script src="{{ .RelPermalink }}"></script>
+{{- end }}
+</body>
+</html>
