@@ -194,6 +194,29 @@ if (SONGS.length) loadSelected();
 else { state = 'title'; statusEl.textContent = 'No songs found. Load a MIDI file below.'; }
 
 // ---- Audio ----
+// iOS: play through the media channel so the ring/silent switch doesn't mute the game (Safari 16.4+).
+if (navigator.audioSession) {
+  try { navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+}
+
+// Mobile browsers only allow audio to start from certain user actions (for touch:
+// finger lift, not finger down), so try to unlock on every kind of interaction.
+let audioUnlocked = false;
+function unlockAudio() {
+  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+  if (!audioUnlocked) {
+    // Playing a silent buffer inside a user gesture is what fully unlocks audio on older iOS.
+    const src = audio.createBufferSource();
+    src.buffer = audio.createBuffer(1, 1, 22050);
+    src.connect(audio.destination);
+    src.start(0);
+    audioUnlocked = true;
+  }
+}
+['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(type =>
+  document.addEventListener(type, unlockAudio, { capture: true, passive: true }));
+
 function songTime() { return audio ? audio.currentTime - startTime : 0; }
 
 function playTone(pitch) {
@@ -219,8 +242,21 @@ function advance() {
 
 function start() {
   if (!song) return;
-  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
-  audio.resume();
+  unlockAudio();
+  // The game clock is the audio clock, which doesn't move until audio is running,
+  // so wait for it rather than starting a song that would sit frozen.
+  if (audio.state !== 'running') {
+    state = 'starting';
+    audio.resume()
+      .then(begin)
+      .catch(() => { state = 'title'; statusEl.textContent = 'Audio is blocked. Tap again to start.'; });
+    return;
+  }
+  begin();
+}
+
+function begin() {
+  statusEl.textContent = '';
   notes = song.chart.map(n => ({ ...n, hit: false, missed: false }));
   score = 0; combo = 0; maxCombo = 0;
   counts = { perfect: 0, good: 0, miss: 0 };
@@ -280,16 +316,22 @@ document.addEventListener('keyup', (e) => {
 });
 
 // ---- Touch / mouse (pointer events handle both, with multi-touch) ----
+// Lanes respond on finger down (for timing); menus respond on finger up, because
+// that's the moment mobile browsers allow audio to start.
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (state !== 'playing') { advance(); return; }
+  if (state !== 'playing') return;
   const rect = canvas.getBoundingClientRect();
   const lane = Math.max(0, Math.min(3, Math.floor((e.clientX - rect.left) / rect.width * 4)));
   pointerLanes.set(e.pointerId, lane);
   pressLane(lane);
 });
 const releasePointer = (e) => pointerLanes.delete(e.pointerId);
-canvas.addEventListener('pointerup', releasePointer);
+canvas.addEventListener('pointerup', (e) => {
+  const wasLane = pointerLanes.has(e.pointerId);
+  releasePointer(e);
+  if (!wasLane && state !== 'playing') advance();
+});
 canvas.addEventListener('pointercancel', releasePointer);
 canvas.addEventListener('pointerleave', releasePointer);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
