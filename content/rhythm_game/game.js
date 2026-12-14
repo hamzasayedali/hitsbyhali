@@ -200,26 +200,28 @@ if (navigator.audioSession) {
 }
 
 // Mobile browsers only allow audio to start from certain user actions (for touch:
-// finger lift, not finger down), so try to unlock on every kind of interaction.
-let audioUnlocked = false;
+// finger lift, not finger down). Keep retrying on each of those until audio is running.
 function unlockAudio() {
   if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
-  if (audio.state !== 'running') audio.resume().catch(() => {});
-  if (!audioUnlocked) {
-    // Playing a silent buffer inside a user gesture is what fully unlocks audio on older iOS.
-    const src = audio.createBufferSource();
-    src.buffer = audio.createBuffer(1, 1, 22050);
-    src.connect(audio.destination);
-    src.start(0);
-    audioUnlocked = true;
-  }
+  if (audio.state === 'running') return;
+  audio.resume().catch(() => {});
+  // Playing a silent buffer inside a user gesture is what fully unlocks audio on iOS.
+  const src = audio.createBufferSource();
+  src.buffer = audio.createBuffer(1, 1, 22050);
+  src.connect(audio.destination);
+  src.start(0);
 }
-['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(type =>
+['pointerup', 'touchend', 'click', 'keydown'].forEach(type =>
   document.addEventListener(type, unlockAudio, { capture: true, passive: true }));
 
-function songTime() { return audio ? audio.currentTime - startTime : 0; }
+// The game runs on the page's own clock, not the audio clock, so notes always fall
+// even if the browser hasn't let audio start yet (sound just joins in once it can).
+function clock() { return performance.now() / 1000; }
+function songTime() { return clock() - startTime; }
 
 function playTone(pitch) {
+  if (!audio) return;
+  if (audio.state !== 'running') audio.resume().catch(() => {});
   const t = audio.currentTime;
   const osc = audio.createOscillator();
   const gain = audio.createGain();
@@ -243,25 +245,11 @@ function advance() {
 function start() {
   if (!song) return;
   unlockAudio();
-  // The game clock is the audio clock, which doesn't move until audio is running,
-  // so wait for it rather than starting a song that would sit frozen.
-  if (audio.state !== 'running') {
-    state = 'starting';
-    audio.resume()
-      .then(begin)
-      .catch(() => { state = 'title'; statusEl.textContent = 'Audio is blocked. Tap again to start.'; });
-    return;
-  }
-  begin();
-}
-
-function begin() {
-  statusEl.textContent = '';
   notes = song.chart.map(n => ({ ...n, hit: false, missed: false }));
   score = 0; combo = 0; maxCombo = 0;
   counts = { perfect: 0, good: 0, miss: 0 };
   feedback = { text: '', time: -1 };
-  startTime = audio.currentTime;
+  startTime = clock();
   state = 'playing';
 }
 
